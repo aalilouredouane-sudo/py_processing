@@ -1,40 +1,40 @@
-"""Conversion de subperil_aggregator.R.
+"""Conversion of subperil_aggregator.R.
 
-Pour chaque entité, regroupe des sous-périls (ex. GL et IND) dans un péril cible (ex. CF) :
-- les catfiles sont copiés dans <entité>/<péril cible> avec le nom du sous-péril en suffixe ;
-- les pool files sont concaténés en un seul, trié par year.
-Pour que les EVENTID ne se mélangent pas, chaque sous-péril après le 1er est décalé
-de EVENTID_OFFSET (2e : +1 x offset, 3e : +2 x offset...).
+For each entity, groups sub-perils (e.g. GL and IND) into a target peril (e.g. CF):
+- catfiles are copied into <entity>/<target peril> with the sub-peril name as a suffix;
+- pool files are concatenated into a single one, sorted by year.
+To keep EVENTIDs from overlapping, each sub-peril after the 1st is shifted
+by EVENTID_OFFSET (2nd: +1 x offset, 3rd: +2 x offset...).
 
-Input  : INPUT_FOLDER/<entité>/<sous-péril>/*.csv   (même structure que py_aggregation_cat ;
-         les sous-périls ont leurs catfiles directement dans leur dossier, sans segments,
-         et exactement 1 pool file)
-Output : OUTPUT_FOLDER/<entité>/<péril cible>/*.csv
+Input  : INPUT_FOLDER/<entity>/<sub-peril>/*.csv   (same layout as py_aggregation_cat;
+         sub-perils have their catfiles directly in their folder, without segments,
+         and exactly 1 pool file)
+Output : OUTPUT_FOLDER/<entity>/<target peril>/*.csv
 """
 import shutil
 from pathlib import Path
 
 import pandas as pd
 
-# ------------------------------------------------------------------ inputs utilisateur
+# ------------------------------------------------------------------ user inputs
 INPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles")
 OUTPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles_aggregated")
 
-# entité -> {péril cible : [sous-périls à regrouper]} ; plusieurs groupes possibles par entité.
-# Dans chaque groupe, le 1er sous-péril garde ses EVENTID, les suivants sont décalés.
+# entity -> {target peril: [sub-perils to group]}; several groups allowed per entity.
+# In each group, the 1st sub-peril keeps its EVENTIDs, the following ones are shifted.
 TARGETS = {
     "MEX": {"CF": ["GL", "IND"]},
     "BEL": {"CF": ["GL", "IND"]},
 }
 
-CURRENCY = "EUR"              # devise dans le nom du pool file fusionné
+CURRENCY = "EUR"              # currency in the name of the merged pool file
 EVENTID_OFFSET = 100000000
-SHIFT_CATFILES = True         # True : décale aussi les EVENTID des catfiles (le script R ne décalait que le pool)
+SHIFT_CATFILES = True         # True: also shift catfile EVENTIDs (the R script only shifted the pool file)
 
 
-# ------------------------------------------------------------------ fonctions communes (identiques dans chaque script)
+# ------------------------------------------------------------------ shared functions (identical in every script)
 def read_catfile(path):
-    """Lit un csv séparé par ',' ou ';' (un fichier en ';' a des décimales en ',')."""
+    """Reads a csv separated by ',' or ';' (a ';' file uses ',' as decimal mark)."""
     with open(path, encoding="utf-8-sig") as f:
         header = f.readline()
     if header.count(";") > header.count(","):
@@ -43,71 +43,71 @@ def read_catfile(path):
 
 
 def find_col(df, name, path):
-    """Nom de la colonne `name` dans df, sans tenir compte de la casse."""
+    """Name of column `name` in df, case-insensitive."""
     for c in df.columns:
         if str(c).strip().lower() == name.lower():
             return c
-    raise KeyError(f"{path} : colonne {name} introuvable (colonnes : {list(df.columns)})")
+    raise KeyError(f"{path}: column {name} not found (columns: {list(df.columns)})")
 
 
 def find_entity_folder(root, entity):
-    """Dossier <entity> sous root, à n'importe quelle profondeur, contenant au moins un sous-dossier
-    (comme py_aggregation_cat). S'il y en a plusieurs, le moins profond est retenu."""
+    """Folder named <entity> under root, at any depth, containing at least one subfolder
+    (as in py_aggregation_cat). If there are several, the shallowest one is used."""
     candidates = [p for p in root.rglob(entity)
                   if p.name == entity and p.is_dir() and any(c.is_dir() for c in p.iterdir())]
     if not candidates:
-        raise FileNotFoundError(f"Entité {entity} introuvable sous {root}")
+        raise FileNotFoundError(f"Entity {entity} not found under {root}")
     return min(candidates, key=lambda p: (len(p.parts), str(p)))
 
 
 def list_csv(folder):
-    """Tous les .csv du dossier et de ses sous-dossiers (segments / runs), sans les fichiers cachés."""
+    """All .csv files in the folder and its subfolders (segments / runs), hidden files excluded."""
     return sorted(p for p in folder.rglob("*.csv") if not p.name.startswith((".", "~$")))
 
 
 def check_output_folder(input_folder, output_folder):
-    """INPUT_FOLDER et OUTPUT_FOLDER doivent être séparés : aucun des deux ne contient l'autre.
-    Ainsi rien de ce qui est écrit ou remplacé dans OUTPUT_FOLDER ne peut toucher aux inputs."""
+    """INPUT_FOLDER and OUTPUT_FOLDER must be separate: neither may contain the other.
+    This way nothing written or replaced in OUTPUT_FOLDER can ever touch the inputs."""
     inp, out = input_folder.resolve(), output_folder.resolve()
     if out == inp or inp in out.parents or out in inp.parents:
-        raise ValueError(f"INPUT_FOLDER ({inp}) et OUTPUT_FOLDER ({out}) doivent être deux dossiers séparés "
-                         "(aucun ne doit contenir l'autre) : on ne touche jamais aux fichiers d'origine")
+        raise ValueError(f"INPUT_FOLDER ({inp}) and OUTPUT_FOLDER ({out}) must be two separate folders "
+                         "(neither may contain the other): original files are never modified")
 
 
 def new_output_dir(path):
-    """Crée le dossier de sortie <entité>/<péril> ; s'il existe déjà, il est remplacé."""
+    """Creates the output folder <entity>/<peril>; if it already exists, it is replaced."""
     if path.exists():
-        print(f"  {path} existe déjà : remplacé")
+        print(f"  {path} already exists: replaced")
         shutil.rmtree(path)
     path.mkdir(parents=True)
 
 
-# ------------------------------------------------------------------ vérifications (avant d'écrire quoi que ce soit)
+# ------------------------------------------------------------------ checks (before writing anything)
 check_output_folder(INPUT_FOLDER, OUTPUT_FOLDER)
 
-jobs = []   # (entité, péril cible, [(sous-péril, catfiles, pool file)])
+jobs = []   # (entity, target peril, [(sub-peril, catfiles, pool file)])
 for entity, groups in TARGETS.items():
     entity_folder = find_entity_folder(INPUT_FOLDER, entity)
     for target, subperils in groups.items():
         if len(subperils) < 2:
-            raise ValueError(f"{entity}/{target} : il faut au moins 2 sous-périls à regrouper ({subperils})")
+            raise ValueError(f"{entity}/{target}: at least 2 sub-perils are needed to group ({subperils})")
         subs = []
         for subperil in subperils:
             folder = entity_folder / subperil
             if not folder.is_dir():
-                raise FileNotFoundError(f"{entity}/{subperil} : dossier introuvable ({folder})")
+                raise FileNotFoundError(f"{entity}/{subperil}: folder not found ({folder})")
             if any(p.is_dir() for p in folder.iterdir()):
-                raise ValueError(f"{entity}/{subperil} : contient des sous-dossiers (segments) ; "
-                                 "le regroupement attend les catfiles directement dans le dossier")
+                raise ValueError(f"{entity}/{subperil}: contains subfolders (segments); "
+                                 "grouping expects the catfiles directly in the folder")
             files = list_csv(folder)
             pools = [f for f in files if "pool_property" in f.name]
             if len(pools) != 1:
-                raise ValueError(f"{entity}/{subperil} : {len(pools)} pool file(s) trouvé(s), 1 attendu")
+                raise ValueError(f"{entity}/{subperil}: {len(pools)} pool file(s) found, 1 expected")
             catfiles = [f for f in files if "pool_property" not in f.name]
             subs.append((subperil, catfiles, pools[0]))
         jobs.append((entity, target, subs))
 
-# ------------------------------------------------------------------ regroupement
+# ------------------------------------------------------------------ grouping
 for entity, target, subs in jobs:
     print(f"{entity}/{target} <- {[s for s, _, _ in subs]}")
     out_dir = OUTPUT_FOLDER / entity / target
@@ -136,7 +136,7 @@ for entity, target, subs in jobs:
             print(f"  {subperil}/{file.name} -> {target}/{new_name}")
 
     pool_total = pd.concat(pools, ignore_index=True)
-    pool_total = pool_total.sort_values(find_col(pool_total, "year", "pool fusionné"), kind="stable")
+    pool_total = pool_total.sort_values(find_col(pool_total, "year", "merged pool"), kind="stable")
     pool_name = f"f2_MM_{entity}_{entity}_{target}_{target}_000000_{CURRENCY}_pool_property.csv"
     pool_total.to_csv(out_dir / pool_name, index=False, float_format="%.15g")
     print(f"  pool -> {target}/{pool_name}")

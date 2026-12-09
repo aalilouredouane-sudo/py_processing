@@ -1,27 +1,28 @@
-"""Conversion de Reformat_Nuclear_files.R / Reformat_Liability_files.R / Reformat_Cyber_files.R.
+"""Conversion of Reformat_Nuclear_files.R / Reformat_Liability_files.R / Reformat_Cyber_files.R.
 
-Met les catfiles Group MM (NU, LB, CB) au format Local MM : YEAR, EVENTID, puis une colonne par LoB.
-S'il ne reste qu'une seule colonne de perte, elle est renommée AggregatedSTECLoBs.
-La règle appliquée dépend du nom du dossier péril (NU, LB ou CB). Les pool files sont copiés tels quels.
+Puts Group MM catfiles (NU, LB, CB) into the Local MM format: YEAR, EVENTID, then one column per LoB.
+If only one loss column is left, it is renamed AggregatedSTECLoBs.
+The rule applied depends on the peril folder name (NU, LB or CB). Pool files are copied unchanged.
 
-Input  : INPUT_FOLDER/<entité>/<péril>/[segment/run/]*.csv   (même structure que py_aggregation_cat)
-Output : OUTPUT_FOLDER/<entité>/<péril>/[segment/run/]*.csv  (seulement les entités x périls de TARGETS)
+Input  : INPUT_FOLDER/<entity>/<peril>/[segment/run/]*.csv   (same layout as py_aggregation_cat)
+Output : OUTPUT_FOLDER/<entity>/<peril>/[segment/run/]*.csv  (only the entities x perils in TARGETS)
 """
 import shutil
 from pathlib import Path
 
 import pandas as pd
 
-# ------------------------------------------------------------------ inputs utilisateur
+# ------------------------------------------------------------------ user inputs
 INPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles")
 OUTPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles_reformat")
 
-# entité -> périls à mettre au format
+# entity -> perils to reformat
 TARGETS = {
     "FRA": ["NU", "LB", "CB"],
 }
 
-# Colonnes à renommer et à supprimer pour chaque péril (comme dans les scripts R)
+# Columns to rename and to drop for each peril (as in the R scripts).
+# Column names must match the input files exactly (case-sensitive).
 RULES = {
     "NU": {"rename": {"Trial": "YEAR", "EventID": "EVENTID"},
            "drop": ["SD"]},
@@ -34,9 +35,9 @@ RULES = {
 SINGLE_LOB_NAME = "AggregatedSTECLoBs"
 
 
-# ------------------------------------------------------------------ fonctions communes (identiques dans chaque script)
+# ------------------------------------------------------------------ shared functions (identical in every script)
 def read_catfile(path):
-    """Lit un csv séparé par ',' ou ';' (un fichier en ';' a des décimales en ',')."""
+    """Reads a csv separated by ',' or ';' (a ';' file uses ',' as decimal mark)."""
     with open(path, encoding="utf-8-sig") as f:
         header = f.readline()
     if header.count(";") > header.count(","):
@@ -45,48 +46,48 @@ def read_catfile(path):
 
 
 def find_entity_folder(root, entity):
-    """Dossier <entity> sous root, à n'importe quelle profondeur, contenant au moins un sous-dossier
-    (comme py_aggregation_cat). S'il y en a plusieurs, le moins profond est retenu."""
+    """Folder named <entity> under root, at any depth, containing at least one subfolder
+    (as in py_aggregation_cat). If there are several, the shallowest one is used."""
     candidates = [p for p in root.rglob(entity)
                   if p.name == entity and p.is_dir() and any(c.is_dir() for c in p.iterdir())]
     if not candidates:
-        raise FileNotFoundError(f"Entité {entity} introuvable sous {root}")
+        raise FileNotFoundError(f"Entity {entity} not found under {root}")
     return min(candidates, key=lambda p: (len(p.parts), str(p)))
 
 
 def list_csv(folder):
-    """Tous les .csv du dossier et de ses sous-dossiers (segments / runs), sans les fichiers cachés."""
+    """All .csv files in the folder and its subfolders (segments / runs), hidden files excluded."""
     return sorted(p for p in folder.rglob("*.csv") if not p.name.startswith((".", "~$")))
 
 
 def check_output_folder(input_folder, output_folder):
-    """INPUT_FOLDER et OUTPUT_FOLDER doivent être séparés : aucun des deux ne contient l'autre.
-    Ainsi rien de ce qui est écrit ou remplacé dans OUTPUT_FOLDER ne peut toucher aux inputs."""
+    """INPUT_FOLDER and OUTPUT_FOLDER must be separate: neither may contain the other.
+    This way nothing written or replaced in OUTPUT_FOLDER can ever touch the inputs."""
     inp, out = input_folder.resolve(), output_folder.resolve()
     if out == inp or inp in out.parents or out in inp.parents:
-        raise ValueError(f"INPUT_FOLDER ({inp}) et OUTPUT_FOLDER ({out}) doivent être deux dossiers séparés "
-                         "(aucun ne doit contenir l'autre) : on ne touche jamais aux fichiers d'origine")
+        raise ValueError(f"INPUT_FOLDER ({inp}) and OUTPUT_FOLDER ({out}) must be two separate folders "
+                         "(neither may contain the other): original files are never modified")
 
 
 def new_output_dir(path):
-    """Crée le dossier de sortie <entité>/<péril> ; s'il existe déjà, il est remplacé."""
+    """Creates the output folder <entity>/<peril>; if it already exists, it is replaced."""
     if path.exists():
-        print(f"  {path} existe déjà : remplacé")
+        print(f"  {path} already exists: replaced")
         shutil.rmtree(path)
     path.mkdir(parents=True)
 
 
-# ------------------------------------------------------------------ vérifications (avant d'écrire quoi que ce soit)
+# ------------------------------------------------------------------ checks (before writing anything)
 check_output_folder(INPUT_FOLDER, OUTPUT_FOLDER)
 
-jobs = []   # (entité, péril, dossier du péril)
+jobs = []   # (entity, peril, peril folder)
 for entity, perils in TARGETS.items():
     entity_folder = find_entity_folder(INPUT_FOLDER, entity)
     for peril in perils:
         if peril not in RULES:
-            raise ValueError(f"{entity}/{peril} : pas de règle de reformat pour ce péril (règles : {list(RULES)})")
+            raise ValueError(f"{entity}/{peril}: no reformat rule for this peril (rules: {list(RULES)})")
         if not (entity_folder / peril).is_dir():
-            raise FileNotFoundError(f"{entity}/{peril} : dossier introuvable ({entity_folder / peril})")
+            raise FileNotFoundError(f"{entity}/{peril}: folder not found ({entity_folder / peril})")
         jobs.append((entity, peril, entity_folder / peril))
 
 # ------------------------------------------------------------------ reformat
@@ -103,7 +104,7 @@ for entity, peril, peril_folder in jobs:
 
         if "pool_property" in file.name:
             shutil.copy2(file, out)
-            print(f"  {rel} : pool file copié tel quel")
+            print(f"  {rel}: pool file copied unchanged")
             continue
 
         catfile = read_catfile(file)
@@ -111,9 +112,13 @@ for entity, peril, peril_folder in jobs:
         catfile = catfile.drop(columns=[c for c in rule["drop"] if c in catfile.columns])
         for key in ("YEAR", "EVENTID"):
             if key not in catfile.columns:
-                raise KeyError(f"{file} : colonne {key} absente après renommage (colonnes : {list(catfile.columns)})")
+                raise KeyError(f"{file}: column {key} missing after renaming (columns: {list(catfile.columns)})")
 
         loss_cols = [c for c in catfile.columns if c not in ("YEAR", "EVENTID")]
+        not_numeric = [c for c in loss_cols if not pd.api.types.is_numeric_dtype(catfile[c])]
+        if not_numeric:
+            raise ValueError(f"{file}: non-numeric column(s) {not_numeric} cannot be losses. "
+                             f"If they are descriptive columns, add them to RULES['{peril}']['drop'].")
         if len(loss_cols) == 1:
             catfile = catfile.rename(columns={loss_cols[0]: SINGLE_LOB_NAME})
 

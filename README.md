@@ -66,7 +66,7 @@ TARGETS = {...}             # entités x périls à traiter
 - Un dossier entité porte le nom de l'entité et contient au moins un sous-dossier (un par péril). S'il apparaît plusieurs fois, le moins profond est retenu.
 - **Catfile** (`.csv`) : colonnes `year`, `eventid`, puis une colonne par LoB.
 - **Pool file** : tout fichier dont le nom contient `pool_property`, avec les colonnes `year`, `eventid`, `loss`.
-- La casse des noms de colonnes est ignorée. Le séparateur `,` ou `;` est détecté (un fichier en `;` a des décimales en `,`).
+- La casse des noms de colonnes est ignorée (sauf pour le reformat, voir plus bas). Le séparateur `,` ou `;` est détecté (un fichier en `;` a des décimales en `,`).
 - Seuls les `.csv` sont lus. Les autres fichiers sont ignorés et ne sont pas copiés.
 
 **Output** : `<OUTPUT_FOLDER>/<entité>/<péril>/[segment/run/]`, avec la même structure. On peut donc le passer tel quel à py_aggregation_cat ou à un autre processing.
@@ -81,6 +81,16 @@ TARGETS = {...}             # entités x périls à traiter
 **1_reformat/reformat_group_files.py**
 - `TARGETS` : entité -> périls, ex. `{"FRA": ["NU", "LB", "CB"]}`
 - La règle appliquée dépend du nom du dossier péril (`RULES` : NU, LB, CB). Un péril sans règle provoque une erreur.
+- Format attendu des catfiles d'input (les noms de colonnes doivent être écrits exactement ainsi, casse comprise) :
+
+  | Péril | Clés renommées | Colonnes supprimées | Colonnes gardées comme pertes |
+  |---|---|---|---|
+  | NU | `Trial` → `YEAR`, `EventID` → `EVENTID` | `SD` | le reste (en pratique `Mean`) |
+  | LB | `Year` → `YEAR`, `Event ID` → `EVENTID` | `Model_ID`, `origine`, `CountryNaceCode`, `Sectorial_Sector`, `Serial_Sector`, `Sectorial_Cover` | le reste : une colonne par LoB |
+  | CB | `Year` → `YEAR`, `Event ID` → `EVENTID` | aucune | le reste : une colonne par LoB |
+
+- Toutes les colonnes de perte doivent être numériques. Sinon, le script s'arrête en indiquant les colonnes en cause : s'il s'agit de colonnes descriptives, il faut les ajouter au `drop` du péril dans `RULES`.
+- S'il ne reste qu'une colonne de perte, elle est renommée `AggregatedSTECLoBs`.
 - Les pool files sont copiés tels quels.
 
 **2_loss_adjustment/loss_adjustment.py**
