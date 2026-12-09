@@ -103,13 +103,25 @@ TARGETS = {...}             # entités x périls à traiter
 - Les paramètres de l'autre ajustement sont ignorés.
 
 **3_aggregation/subperil_aggregator.py**
-- `TARGETS` : entité -> {péril cible : sous-périls}, ex. `{"MEX": {"CF": ["GL", "IND"]}}`. Plusieurs groupes sont possibles par entité.
-- Dans chaque groupe, le 1er sous-péril garde ses EVENTID et les suivants sont décalés de `EVENTID_OFFSET`, `2 x EVENTID_OFFSET`...
-- Les sous-périls doivent avoir leurs catfiles directement dans leur dossier (pas de segments) et exactement 1 pool file.
-- Sortie : `<OUTPUT_FOLDER>/<entité>/<péril cible>/`, qui contient :
+- `TARGETS` : entité -> {péril cible : sous-périls}, ex. `{"MEX": {"CF": ["GL", "IND"]}, "FRA": {"CONSTRUCTION": ["CONSTR_INTL", "CONSTR_NA"]}}`. Plusieurs groupes sont possibles par entité. Un sous-péril ne peut appartenir qu'à un seul groupe.
+- Dans chaque groupe, le 1er sous-péril garde ses EVENTID et les suivants sont décalés de `EVENTID_OFFSET`, `2 x EVENTID_OFFSET`... Tous les EVENTID d'entrée doivent être inférieurs à `EVENTID_OFFSET`.
+- Deux sortes de sous-périls, selon l'outil qui les produit :
+
+  | Outil | Périls | Contenu de chaque sous-péril |
+  |---|---|---|
+  | Terrorisme & conflagration | TE, IND, GL | 1 catfile + 1 pool_property |
+  | Multiline | tous (ex. IND/GL de XL, construction) | catfile(s) seulement |
+
+- Dans un groupe, soit tous les sous-périls ont un pool file, soit aucun. Un mélange arrête le script : dans py_aggregation_cat, le pool file remplace la somme des catfiles, donc un pool fusionné partiel ferait disparaître des sous-périls.
+- Format d'input :
+  - les catfiles sont directement dans le dossier du sous-péril (pas de segments) : au moins 1 catfile et 0 ou 1 pool file ;
+  - catfile : colonne `eventid` obligatoire, les autres colonnes sont gardées telles quelles ;
+  - pool file : colonnes `year` et `eventid` obligatoires, et les mêmes colonnes dans tous les sous-périls du groupe.
+- Tous les fichiers d'un groupe sont lus et vérifiés avant que quoi que ce soit ne soit écrit pour ce groupe.
+- Sortie : `<OUTPUT_FOLDER>/<entité>/<péril cible>/`, avec `,` comme séparateur et `.` pour les décimales. Elle contient :
   - les catfiles, avec le sous-péril en suffixe (`..._EURGL.csv`) ;
-  - le pool file fusionné `f2_MM_<entité>_<entité>_<cible>_<cible>_000000_<CURRENCY>_pool_property.csv`, trié par year.
-- `CURRENCY` : devise dans le nom du pool file fusionné
+  - s'il y a des pool files, le pool fusionné `f2_MM_<entité>_<entité>_<cible>_<cible>_000000_<devise>_pool_property.csv`, trié par year (devise = `CURRENCY[entité]`).
+- `CURRENCY` : entité -> devise, ex. `{"MEX": "MXN", "FRA": "EUR"}`, utilisée dans le nom du pool fusionné. Obligatoire pour toute entité qui a des pool files (le script s'arrête sinon), ignorée pour les groupes sans pool.
 - `SHIFT_CATFILES` : `True` pour décaler aussi les EVENTID des catfiles (le script R ne décalait que le pool file)
 
 ## Différences avec les scripts R
@@ -118,4 +130,4 @@ TARGETS = {...}             # entités x périls à traiter
 - Un seul dossier d'input pour tous les scripts, avec la structure de py_aggregation_cat.
 - fx : la devise est remplacée uniquement dans le nom du fichier, pas dans tout le chemin.
 - reformat : la colonne de perte unique s'appelle `AggregatedSTECLoBs` (au lieu de `AggregatedLobs` pour NU).
-- subperil_aggregator : liste de sous-périls quelconque, plusieurs groupes par entité ; les EVENTID des catfiles sont aussi décalés (désactivable).
+- subperil_aggregator : liste de sous-périls quelconque, plusieurs groupes par entité, sous-périls avec ou sans pool file ; les EVENTID des catfiles sont aussi décalés (désactivable).
