@@ -29,7 +29,7 @@ INPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles")
 # Output root: results are written to OUTPUT_FOLDER/<entity>/<peril>/ (must be separate from INPUT_FOLDER)
 OUTPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles_processed")
 
-PROCESSING = "fx"   # "reformat" | "fx" | "rescale" | "aggregation"
+PROCESSING = "fx"   # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge"
 
 # entity -> perils to process
 # for "aggregation": entity -> {target peril: [sub-perils]}, e.g. {"MEX": {"CF": ["GL", "IND"]}}
@@ -52,6 +52,9 @@ PARAMS = {
         "currency": {"MEX": "MXN", "FRA": "EUR", "XL": "EUR"},  # needed only for groups with pool files
         "eventid_offset": 100000000,   # 2nd sub-peril: +1 x offset, 3rd: +2 x offset...
         "shift_catfiles": True,        # False: only the pool file is shifted, as in the R script
+    },
+    "france_cyber_merge": {   # e.g. TARGETS = {"FRA": ["CB"]}, on raw files (before reformat)
+        "shares": {"SA": 1.0, "SA_MUT": 0.89, "MUTUELLE": 1.0},   # LOB = sum(LOB_<suffix> x share)
     },
 }
 

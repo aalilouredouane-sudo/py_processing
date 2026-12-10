@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .aggregation import SubperilAggregation
 from .base import BaseProcessing
+from .france_cyber_merge import FranceCyberMerge
 from .loss_adjustment import FxConversion, Rescale
 from .reformat import Reformat
 
@@ -13,6 +14,7 @@ PROCESSINGS: dict[str, type[BaseProcessing]] = {
     "fx": FxConversion,
     "rescale": Rescale,
     "aggregation": SubperilAggregation,
+    "france_cyber_merge": FranceCyberMerge,
 }
 
 

@@ -17,6 +17,7 @@ python main.py
 | `"fx"` | ajustement des pertes | `from_USD_to_MXN.R` | Multiplie les pertes par le taux de change du MCET et remplace la devise dans le nom des fichiers |
 | `"rescale"` | ajustement des pertes | `UK_Exposure_Rescale.R` | Multiplie les pertes par un taux de rescale ; les noms de fichiers sont conservés |
 | `"aggregation"` | agrégation | `subperil_aggregator.R` | Regroupe des sous-périls (ex. GL + IND) dans un péril cible (ex. CF), en décalant les EVENTID |
+| `"france_cyber_merge"` | format | — (nouveau) | Fusionne les colonnes par entité juridique d'une LoB (ex. FRA / CB : `LOB = LOB_SA + 89% LOB_SA_MUT + LOB_MUTUELLE`) |
 
 Un run applique un seul processing.
 
@@ -25,7 +26,7 @@ Un run applique un seul processing.
 ```python
 INPUT_FOLDER  = Path(...)   # racine des catfiles (même structure que py_aggregation_cat)
 OUTPUT_FOLDER = Path(...)   # racine de sortie, séparée de INPUT_FOLDER
-PROCESSING = "fx"           # "reformat" | "fx" | "rescale" | "aggregation"
+PROCESSING = "fx"           # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge"
 
 TARGETS = {"MEX": ["GL", "IND"]}              # entité -> périls
 # pour "aggregation" : entité -> {péril cible : [sous-périls]}
@@ -37,6 +38,7 @@ PARAMS = {
     "rescale": {"rate": 0.2},
     "aggregation": {"currency": {"MEX": "MXN", "FRA": "EUR"},
                     "eventid_offset": 100000000, "shift_catfiles": True},
+    "france_cyber_merge": {"shares": {"SA": 1.0, "SA_MUT": 0.89, "MUTUELLE": 1.0}},
 }
 ```
 
@@ -122,6 +124,14 @@ D'où viennent les catfiles :
 - `currency` : entité -> devise, utilisée dans le nom du pool fusionné. Obligatoire pour toute entité qui a des pool files, ignorée pour les groupes sans pool.
 - `shift_catfiles` : `True` pour décaler aussi les EVENTID des catfiles (le script R ne décalait que le pool file).
 
+### france_cyber_merge
+- Cas d'usage : FRA / CB (en principe 2 catfiles par dossier, first party `*CB_01_013100_*` et third party `*CB_01_013300_*` ; un autre nombre de catfiles affiche un avertissement). S'applique sur les fichiers bruts, **avant** le reformat.
+- Format d'input : `Year`, `Event ID`, puis une colonne de perte par LoB et par entité juridique, nommée `<LOB>_<suffixe>` avec un suffixe de `shares` (`SA`, `SA_MUT`, `MUTUELLE`).
+- Pour chaque LoB : `<LOB> = <LOB>_SA x 100% + <LOB>_SA_MUT x 89% + <LOB>_MUTUELLE x 100%` (taux dans `shares`). Le suffixe le plus long est testé en premier (`_SA_MUT` avant `_SA`).
+- Un suffixe absent pour une LoB compte pour 0. Une colonne de perte sans suffixe connu arrête le script.
+- Sortie : les colonnes clés inchangées (`Year`, `Event ID`) + une colonne par LoB, mêmes noms de fichiers. Les pool files sont copiés tels quels.
+- Vérification : total des pertes en sortie = total pondéré des pertes en entrée. Tous les fichiers sont lus et calculés avant toute écriture.
+
 ## Structure du code
 
 ```
@@ -137,7 +147,8 @@ py_processing/
     ├── base.py              # BaseProcessing : squelette commun (vérifications, boucle sur les entités x périls)
     ├── reformat.py          # Reformat(BaseProcessing)
     ├── loss_adjustment.py   # LossAdjustment(BaseProcessing) -> FxConversion, Rescale
-    └── aggregation.py       # SubperilAggregation(BaseProcessing)
+    ├── aggregation.py       # SubperilAggregation(BaseProcessing)
+    └── france_cyber_merge.py # FranceCyberMerge(BaseProcessing)
 ```
 
 **`BaseProcessing.run()`** :
@@ -154,6 +165,7 @@ Chaque processing ne redéfinit que ce qui lui est propre :
 | `FxConversion` | `prepare()` (lit le taux dans le MCET), `output_name()` (remplace la devise) |
 | `Rescale` | `prepare()` (facteur = `rate`) |
 | `SubperilAggregation` | `iter_targets()`, `make_job()` (groupes, pools, devise), `load()`, `process()` |
+| `FranceCyberMerge` | `prepare()` (taux), `load()` (calcul + vérification), `process()` |
 
 Pour ajouter un processing : créer une classe qui hérite de `BaseProcessing`, l'ajouter à `PROCESSINGS` dans `pipeline.py` et à `PARAMS` dans `main.py`.
 
