@@ -31,7 +31,7 @@ OUTPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles_processed")
 
 PROCESSING = "fx"   # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge"
 
-# entity -> perils to process
+# entity -> perils to process, or "ALL" for every peril of the entity, e.g. {"MEX": ["GL"], "XL": "ALL"}
 # for "aggregation": entity -> {target peril: [sub-perils]}, e.g. {"MEX": {"CF": ["GL", "IND"]}}
 TARGETS = {
     "MEX": ["GL", "IND"],
@@ -41,9 +41,13 @@ TARGETS = {
 PARAMS = {
     "reformat": {},   # rules per peril: RULES in processing/config.py
     "fx": {
-        "mcet": Path(r"C:/Users/XXX/.../Market Consistent Economic Targets - Q3 2026.xlsx"),
-        "from": "USD",
-        "to": "MXN",
+        "mcet": Path(r"C:/Users/XXX/.../Market Consistent Economic Targets - Q3 2026.xlsx"),  # only for conversions without "rate"
+        # "<entity>": every peril of the entity, "<entity>/<peril>": that peril only (has priority)
+        # no "rate": rate read from the MCET; "rate": fixed rate. from / to also rename the files.
+        "conversions": {
+            "MEX": {"from": "USD", "to": "MXN"},
+            # "XL/TE": {"from": "USD", "to": "EUR", "rate": 0.92},
+        },
     },
     "rescale": {
         "rate": 0.2,

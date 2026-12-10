@@ -14,7 +14,7 @@ python main.py
 | `PROCESSING` | Family | Original R script | What it does |
 |---|---|---|---|
 | `"reformat"` | format | `Reformat_Nuclear/Liability/Cyber_files.R` | Converts Group MM catfiles (NU, LB, CB) to the Local MM format: `YEAR, EVENTID`, one column per LoB (`AggregatedSTECLoBs` if there is only one) |
-| `"fx"` | loss adjustment | `from_USD_to_MXN.R` | Multiplies losses by the MCET exchange rate and replaces the currency in the file names |
+| `"fx"` | loss adjustment | `from_USD_to_MXN.R` | Multiplies losses by an exchange rate (MCET or fixed, per entity or entity/peril) and replaces the currency in the file names |
 | `"rescale"` | loss adjustment | `UK_Exposure_Rescale.R` | Multiplies losses by a rescale rate; file names are kept |
 | `"aggregation"` | aggregation | `subperil_aggregator.R` | Groups sub-perils (e.g. GL + IND) into a target peril (e.g. CF), shifting the EVENTIDs |
 | `"france_cyber_merge"` | format | — (new) | Merges the legal-entity columns of each LoB (e.g. FRA / CB: `LOB = LOB_SA + 89% LOB_SA_MUT + LOB_MUTUELLE`) |
@@ -28,13 +28,15 @@ INPUT_FOLDER  = Path(...)   # root of the catfiles (same layout as py_aggregatio
 OUTPUT_FOLDER = Path(...)   # output root, separate from INPUT_FOLDER
 PROCESSING = "fx"           # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge"
 
-TARGETS = {"MEX": ["GL", "IND"]}              # entity -> perils
+TARGETS = {"MEX": ["GL", "IND"], "XL": "ALL"}  # entity -> perils, or "ALL" for every peril of the entity
 # for "aggregation": entity -> {target peril: [sub-perils]}
 # TARGETS = {"MEX": {"CF": ["GL", "IND"]}, "FRA": {"CONSTRUCTION": ["CONSTR_INTL", "CONSTR_NA"]}}
 
 PARAMS = {
     "reformat": {},                                              # rules per peril: RULES in processing/config.py
-    "fx": {"mcet": Path(...), "from": "USD", "to": "MXN"},
+    "fx": {"mcet": Path(...),                                    # only for conversions without "rate"
+           "conversions": {"MEX":   {"from": "USD", "to": "MXN"},                 # MCET rate, every MEX peril
+                           "XL/TE": {"from": "USD", "to": "EUR", "rate": 0.92}}}, # fixed rate, XL/TE only
     "rescale": {"rate": 0.2},
     "aggregation": {"currency": {"MEX": "MXN", "FRA": "EUR"},
                     "eventid_offset": 100000000, "shift_catfiles": True},
@@ -82,6 +84,7 @@ Where the catfiles come from:
 
 **Output**: `<OUTPUT_FOLDER>/<entity>/<peril>/[segment/run/]`, with the same layout, so it can be passed as is to py_aggregation_cat or to another processing.
 - It only contains the processed entities x perils.
+- `TARGETS = {"<entity>": "ALL"}` processes every peril folder of the entity (reformat, fx, rescale, france_cyber_merge).
 - If an `<entity>/<peril>` folder already exists in the output, it is replaced. Other folders are not touched.
 - Files are written with `,` as separator and `.` as decimal mark.
 
@@ -105,8 +108,15 @@ Where the catfiles come from:
 
 ### fx and rescale
 - Pool file: the `loss` column is multiplied. Catfile: every column except `year` (or `*yearid*`) and `eventid`.
-- `fx`: the rate is read from the MCET (sheet `FX rates`, header on row 7, row = `from` currency, column = `to` currency). The currency is replaced in the file name (plain text replacement: every occurrence of `from` in the name is replaced).
-- `rescale`: factor `rate` (> 0), file names kept.
+- `fx`: one conversion per entity or entity/peril, in `conversions`:
+  - key `"<entity>"`: every peril of the entity; key `"<entity>/<peril>"`: that peril only, has priority over `"<entity>"`;
+  - entry `{"from", "to"}`: rate read from the MCET (sheet `FX rates`, header on row 7, row = `from` currency, column = `to` currency);
+  - entry `{"from", "to", "rate"}`: fixed rate (> 0);
+  - `mcet` is only required if at least one conversion has no `rate`; it is read once;
+  - every entity x peril of `TARGETS` must have a conversion, otherwise the script stops before writing; unused conversions print a warning;
+  - the rate used and its source (MCET / fixed) are printed for each entity/peril;
+  - the currency is replaced in the file name (plain text replacement: every occurrence of `from` in the name is replaced by `to`).
+- `rescale`: factor `rate` (> 0), same for every entity/peril, file names kept.
 - Segments and runs are processed and their layout is reproduced.
 
 ### aggregation
@@ -161,9 +171,9 @@ Each processing only overrides what is specific to it:
 | Class | Overrides |
 |---|---|
 | `Reformat` | `make_job()` (a rule must exist for the peril), `process()` |
-| `LossAdjustment` | `process()`: multiplies losses by `self.factor`, names the outputs with `self.output_name()` |
-| `FxConversion` | `prepare()` (reads the rate from the MCET), `output_name()` (replaces the currency) |
-| `Rescale` | `prepare()` (factor = `rate`) |
+| `LossAdjustment` | `process()`: multiplies losses by `factor(job)`, names the outputs with `output_name(name, job)` |
+| `FxConversion` | `prepare()` (conversion per entity/peril, MCET or fixed rate), `factor()`, `output_name()` (replaces the currency) |
+| `Rescale` | `prepare()`, `factor()` (= `rate`) |
 | `SubperilAggregation` | `iter_targets()`, `make_job()` (groups, pools, currency), `load()`, `process()` |
 | `FranceCyberMerge` | `prepare()` (rates), `load()` (computation + check), `process()` |
 
@@ -173,6 +183,6 @@ To add a processing: create a class inheriting from `BaseProcessing`, add it to 
 
 - Input files are never modified: everything is written to a separate `OUTPUT_FOLDER`.
 - A single input folder for every processing, with the py_aggregation_cat layout.
-- fx: the currency is replaced in the file name only, not in the whole path.
+- fx: rate per entity or entity/peril, from the MCET or fixed; the currency is replaced in the file name only, not in the whole path.
 - reformat: the single loss column is named `AggregatedSTECLoBs` (instead of `AggregatedLobs` for NU).
 - aggregation: any list of sub-perils, several groups per entity, sub-perils with or without pool file, currency per entity; catfile EVENTIDs are also shifted (can be disabled).

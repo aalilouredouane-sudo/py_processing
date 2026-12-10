@@ -16,6 +16,8 @@ from typing import Any, Iterator
 
 from .folders import check_output_folder, find_entity_folder, new_output_dir
 
+ALL_PERILS = "ALL"   # TARGETS = {"MEX": "ALL"}: every peril folder of the entity
+
 
 @dataclass
 class Job:
@@ -48,12 +50,16 @@ class BaseProcessing:
         return {**self.default_params, **params}
 
     def iter_targets(self) -> Iterator[tuple[str, str, Any]]:
-        """(entity, peril, spec) for each target. Default: TARGETS = {entity: [perils]}."""
+        """(entity, peril, spec) for each target. Default: TARGETS = {entity: [perils] or "ALL"}."""
         if not isinstance(self.targets, dict) or not self.targets:
             raise ValueError(f"{self.name}: TARGETS must be a non-empty dict, e.g. {{'MEX': ['GL', 'IND']}}")
         for entity, perils in self.targets.items():
+            if perils == ALL_PERILS:
+                yield entity, ALL_PERILS, None
+                continue
             if not isinstance(perils, (list, tuple)):
-                raise ValueError(f"{self.name}: TARGETS['{entity}'] must be a list of perils, got {perils!r}")
+                raise ValueError(f"{self.name}: TARGETS['{entity}'] must be a list of perils or "
+                                 f"'{ALL_PERILS}', got {perils!r}")
             for peril in perils:
                 yield entity, peril, None
 
@@ -72,7 +78,13 @@ class BaseProcessing:
         for entity, peril, spec in self.iter_targets():
             if entity not in entity_folders:
                 entity_folders[entity] = find_entity_folder(self.input_folder, entity)
-            self.jobs.append(self.make_job(entity, peril, spec, entity_folders[entity]))
+            if peril == ALL_PERILS:
+                perils = sorted(p.name for p in entity_folders[entity].iterdir() if p.is_dir())
+                print(f"{entity}: all perils -> {perils}")
+            else:
+                perils = [peril]
+            for one_peril in perils:
+                self.jobs.append(self.make_job(entity, one_peril, spec, entity_folders[entity]))
 
     # ------------------------------------------------------------ processing
     def prepare(self) -> None:
