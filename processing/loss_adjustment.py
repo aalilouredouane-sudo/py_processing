@@ -2,7 +2,9 @@
 
 - FxConversion (conversion of from_USD_to_MXN.R): factor = exchange rate, per entity or entity/peril,
   read from the MCET or fixed; the currency is replaced in the file name (e.g. ..._USD_... -> ..._MXN_...).
-- Rescale (conversion of UK_Exposure_Rescale.R): factor = rate; file names are kept.
+- Rescale (conversion of UK_Exposure_Rescale.R): factor = rate, per entity or entity/peril; file names are kept.
+Keys of conversions / rates: "<entity>" = every peril of the entity, "<entity>/<peril>" = that peril only
+(has priority over "<entity>").
 Pool file: the loss column is multiplied. Catfile: every column except year and eventid.
 Segments / runs are processed and their layout is reproduced in the output.
 """
@@ -33,6 +35,29 @@ class LossAdjustment(BaseProcessing):
     def output_name(self, name: str, job: Job) -> str:
         return name
 
+    def per_job(self, param: str) -> dict[tuple[str, str], Any]:
+        """Value of PARAMS[param] for each job: key "<entity>/<peril>" first, then "<entity>"."""
+        mapping = self.params[param]
+        if not isinstance(mapping, dict) or not mapping:
+            raise ValueError(f"{self.name}: {param} must be a non-empty dict of '<entity>' or "
+                             f"'<entity>/<peril>' -> value")
+        for key in mapping:
+            if str(key).count("/") > 1:
+                raise ValueError(f"{self.name}: {param} key '{key}' must be '<entity>' or '<entity>/<peril>'")
+        values, used = {}, set()
+        for job in self.jobs:
+            for key in (f"{job.entity}/{job.peril}", job.entity):
+                if key in mapping:
+                    values[(job.entity, job.peril)] = mapping[key]
+                    used.add(key)
+                    break
+            else:
+                raise KeyError(f"{self.name}: nothing for {job.entity}/{job.peril} in {param}: add "
+                               f"'{job.entity}' or '{job.entity}/{job.peril}'")
+        for key in sorted(set(mapping) - used):
+            print(f"{self.name}: warning, {param} '{key}' is not used by TARGETS")
+        return values
+
     def process(self, job: Job, data: Any, out_dir: Path) -> None:
         factor = self.factor(job)
         for file in list_csv(job.source):
@@ -59,25 +84,11 @@ class FxConversion(LossAdjustment):
     default_params = {"mcet": None}
 
     def prepare(self) -> None:
-        conversions = self.params["conversions"]
-        if not isinstance(conversions, dict) or not conversions:
-            raise ValueError("fx: conversions must be a non-empty dict, e.g. {'MEX': {'from': 'USD', 'to': 'MXN'}}")
-        for key, entry in conversions.items():
+        for key, entry in self.params["conversions"].items():
             self.check_entry(key, entry)
-
-        # conversion of each job: "<entity>/<peril>" first, then "<entity>"
-        self.conv: dict[tuple[str, str], dict] = {}
-        for job in self.jobs:
-            entry = conversions.get(f"{job.entity}/{job.peril}", conversions.get(job.entity))
-            if entry is None:
-                raise KeyError(f"fx: no conversion for {job.entity}/{job.peril}: add '{job.entity}' "
-                               f"or '{job.entity}/{job.peril}' to conversions")
-            self.conv[(job.entity, job.peril)] = {"from": str(entry["from"]).upper(),
-                                                  "to": str(entry["to"]).upper(), "rate": entry.get("rate")}
-        used = {k for k in conversions
-                if k in {j.entity for j in self.jobs} or k in {f"{j.entity}/{j.peril}" for j in self.jobs}}
-        for key in sorted(set(conversions) - used):
-            print(f"fx: warning, conversion '{key}' is not used by TARGETS")
+        self.conv: dict[tuple[str, str], dict] = {
+            job: {"from": str(e["from"]).upper(), "to": str(e["to"]).upper(), "rate": e.get("rate")}
+            for job, e in self.per_job("conversions").items()}
 
         # MCET read once, only if a conversion has no fixed rate
         table = None
@@ -96,8 +107,6 @@ class FxConversion(LossAdjustment):
     def check_entry(key: str, entry: Any) -> None:
         if not isinstance(entry, dict):
             raise ValueError(f"fx: conversions['{key}'] must be a dict, got {entry!r}")
-        if str(key).count("/") > 1:
-            raise ValueError(f"fx: conversions key '{key}' must be '<entity>' or '<entity>/<peril>'")
         missing = [k for k in ("from", "to") if k not in entry]
         unknown = sorted(set(entry) - {"from", "to", "rate"})
         if missing or unknown:
@@ -132,14 +141,17 @@ class FxConversion(LossAdjustment):
 
 
 class Rescale(LossAdjustment):
+    """rates = {"UK/TE": 0.2, "XL": 0.5}: factor per entity or entity/peril."""
     name = "rescale"
-    required_params = ("rate",)
+    required_params = ("rates",)
 
     def prepare(self) -> None:
-        self.rate = float(self.params["rate"])
-        if self.rate <= 0:
-            raise ValueError(f"rescale: rate {self.rate} must be > 0")
-        print(f"rescale: factor = {self.rate}")
+        self.rates: dict[tuple[str, str], float] = {}
+        for (entity, peril), rate in self.per_job("rates").items():
+            if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
+                raise ValueError(f"rescale: rate {rate!r} for {entity}/{peril} must be a number > 0")
+            self.rates[(entity, peril)] = float(rate)
+            print(f"rescale: {entity}/{peril}: factor = {float(rate)}")
 
     def factor(self, job: Job) -> float:
-        return self.rate
+        return self.rates[(job.entity, job.peril)]

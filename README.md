@@ -15,7 +15,7 @@ python main.py
 |---|---|---|---|
 | `"reformat"` | format | `Reformat_Nuclear/Liability/Cyber_files.R` | Converts Group MM catfiles (NU, LB, CB) to the Local MM format: `YEAR, EVENTID`, one column per LoB (`AggregatedSTECLoBs` if there is only one) |
 | `"fx"` | loss adjustment | `from_USD_to_MXN.R` | Multiplies losses by an exchange rate (MCET or fixed, per entity or entity/peril) and replaces the currency in the file names |
-| `"rescale"` | loss adjustment | `UK_Exposure_Rescale.R` | Multiplies losses by a rescale rate; file names are kept |
+| `"rescale"` | loss adjustment | `UK_Exposure_Rescale.R` | Multiplies losses by a rescale rate (per entity or entity/peril); file names are kept |
 | `"aggregation"` | aggregation | `subperil_aggregator.R` | Groups sub-perils (e.g. GL + IND) into a target peril (e.g. CF), shifting the EVENTIDs |
 | `"france_cyber_merge"` | format | — (new) | Merges the legal-entity columns of each LoB (e.g. FRA / CB: `LOB = LOB_SA + 89% LOB_SA_MUT + LOB_MUTUELLE`) |
 
@@ -37,7 +37,7 @@ PARAMS = {
     "fx": {"mcet": Path(...),                                    # only for conversions without "rate"
            "conversions": {"MEX":   {"from": "USD", "to": "MXN"},                 # MCET rate, every MEX peril
                            "XL/TE": {"from": "USD", "to": "EUR", "rate": 0.92}}}, # fixed rate, XL/TE only
-    "rescale": {"rate": 0.2},
+    "rescale": {"rates": {"UK/TE": 0.2, "XL": 0.5}},           # UK/TE x 0.2, every XL peril x 0.5
     "aggregation": {"currency": {"MEX": "MXN", "FRA": "EUR"},
                     "eventid_offset": 100000000, "shift_catfiles": True},
     "france_cyber_merge": {"shares": {"SA": 1.0, "SA_MUT": 0.89, "MUTUELLE": 1.0}},
@@ -116,7 +116,7 @@ Where the catfiles come from:
   - every entity x peril of `TARGETS` must have a conversion, otherwise the script stops before writing; unused conversions print a warning;
   - the rate used and its source (MCET / fixed) are printed for each entity/peril;
   - the currency is replaced in the file name (plain text replacement: every occurrence of `from` in the name is replaced by `to`).
-- `rescale`: factor `rate` (> 0), same for every entity/peril, file names kept.
+- `rescale`: one factor (> 0) per entity or entity/peril, in `rates`, with the same keys and priority as fx `conversions` (e.g. `{"XL": 0.5, "XL/TE": 0.2}`: TE x 0.2, every other XL peril x 0.5). Every entity x peril of `TARGETS` must have a rate; unused rates print a warning. File names are kept.
 - Segments and runs are processed and their layout is reproduced.
 
 ### aggregation
@@ -171,9 +171,9 @@ Each processing only overrides what is specific to it:
 | Class | Overrides |
 |---|---|
 | `Reformat` | `make_job()` (a rule must exist for the peril), `process()` |
-| `LossAdjustment` | `process()`: multiplies losses by `factor(job)`, names the outputs with `output_name(name, job)` |
+| `LossAdjustment` | `process()`: multiplies losses by `factor(job)`, names the outputs with `output_name(name, job)`; `per_job()`: resolves `"<entity>/<peril>"` then `"<entity>"` keys |
 | `FxConversion` | `prepare()` (conversion per entity/peril, MCET or fixed rate), `factor()`, `output_name()` (replaces the currency) |
-| `Rescale` | `prepare()`, `factor()` (= `rate`) |
+| `Rescale` | `prepare()` (rate per entity/peril), `factor()` |
 | `SubperilAggregation` | `iter_targets()`, `make_job()` (groups, pools, currency), `load()`, `process()` |
 | `FranceCyberMerge` | `prepare()` (rates), `load()` (computation + check), `process()` |
 

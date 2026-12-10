@@ -50,7 +50,10 @@ PARAMS = {
         },
     },
     "rescale": {
-        "rate": 0.2,
+        # "<entity>": every peril of the entity, "<entity>/<peril>": that peril only (has priority)
+        "rates": {
+            "UK/TE": 0.2,
+        },
     },
     "aggregation": {
         "currency": {"MEX": "MXN", "FRA": "EUR", "XL": "EUR"},  # needed only for groups with pool files
