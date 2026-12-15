@@ -10,7 +10,10 @@ EVENTID is the same event in XLI and XLR), so this is a merge on the event, not 
 - a LoB present in both sub-entities is summed, a LoB present in one only is kept (0 for the other);
 - CB: each sub-entity has one catfile per part (first party 013100, third party 033100), recognised
   by the code in the file name: only the files of the same part are merged together;
-- output: XL/<peril>/<name of the XLI file with XLI replaced by XL>, sorted by YEAR then EVENTID.
+- output: XL/<peril>/, sorted by YEAR then EVENTID, named after the input files with the part of
+  the name that differs between them replaced by XL:
+      MM_XLI_NAU_XXX_CB_CB_01_013100_USD + MM_XLR_WLD_XXX_CB_CB_01_013100_USD
+      -> MM_XL_XXX_CB_CB_01_013100_USD
 
 Meant to run on reformatted files (YEAR, EVENTID, one column per LoB): on raw Group MM files
 non-additive columns (NU: SD) or descriptive columns (LB) would be summed or rejected.
@@ -44,6 +47,22 @@ def _norm(col) -> str:
 def _token(tag: str) -> re.Pattern:
     """`tag` as a whole token of a file name (not preceded or followed by a letter or digit)."""
     return re.compile(rf"(?<![A-Za-z0-9]){re.escape(tag)}(?![A-Za-z0-9])")
+
+
+def output_name(entity: str, paths: list[Path], subs: list[str]) -> str:
+    """Name of the merged file: the '_'-separated tokens that differ between the input names
+    (sub-entity, region...) are replaced by `entity`. They must form a single block; otherwise
+    the sub-entity token of the 1st file is replaced and a warning is printed."""
+    stems = [p.stem.split("_") for p in paths]
+    suffix = paths[0].suffix
+    if len({len(t) for t in stems}) == 1:
+        diff = [i for i in range(len(stems[0])) if len({t[i] for t in stems}) > 1]
+        if diff and diff == list(range(diff[0], diff[-1] + 1)):
+            tokens = stems[0][:diff[0]] + [entity] + stems[0][diff[-1] + 1:]
+            return "_".join(tokens) + suffix
+    name = _token(subs[0]).sub(entity, paths[0].name)
+    print(f"  warning: {[p.name for p in paths]} differ in several places: output named {name}")
+    return name
 
 
 @dataclass
@@ -110,12 +129,7 @@ class XlMerge(BaseProcessing):
                 raise FileNotFoundError(f"{entity}/{peril}: no catfile for {missing}"
                                         f"{f' (part {part})' if part else ''} in {folder}")
             paths = [table[part, s] for s in subs]
-            output_name = _token(subs[0]).sub(entity, paths[0].name)
-            for s, p in zip(subs[1:], paths[1:]):
-                if _token(s).sub(entity, p.name) != output_name:
-                    print(f"  warning: {p.name} and {paths[0].name} differ by more than "
-                          f"{s} / {subs[0]} (output named {output_name})")
-            groups.append(MergeGroup(part, paths, output_name))
+            groups.append(MergeGroup(part, paths, output_name(entity, paths, subs)))
         return Job(entity, peril, groups)
 
     # ------------------------------------------------------------ merge

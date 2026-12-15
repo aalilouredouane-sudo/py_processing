@@ -152,7 +152,7 @@ Where the catfiles come from:
   - full outer join on (`YEAR`, `EVENTID`): an event missing from a sub-entity counts as 0 there;
   - a LoB present in both sub-entities is summed; a LoB present in one only is kept;
   - no EVENTID shift; the output is sorted by `YEAR` then `EVENTID`.
-- Output: `<OUTPUT_FOLDER>/XL/<peril>/`, named after the XLI file with `XLI` replaced by `XL`. A warning is printed if the XLR file name differs by more than its sub-entity.
+- Output: `<OUTPUT_FOLDER>/XL/<peril>/`. The file is named after the inputs, with the part of the name that differs between XLI and XLR (sub-entity, region) replaced by `XL`: `MM_XLI_NAU_XXX_CB_CB_01_013100_USD` + `MM_XLR_WLD_XXX_CB_CB_01_013100_USD` -> `MM_XL_XXX_CB_CB_01_013100_USD`. If the names differ in several places, `XLI` is replaced by `XL` in the XLI name and a warning is printed.
 - Checks:
   - file pairing (one catfile per sub-entity and per part) for every peril, before anything is written;
   - numeric loss columns; total output loss = total XLI + total XLR;
