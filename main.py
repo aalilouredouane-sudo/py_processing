@@ -29,7 +29,7 @@ INPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles")
 # Output root: results are written to OUTPUT_FOLDER/<entity>/<peril>/ (must be separate from INPUT_FOLDER)
 OUTPUT_FOLDER = Path(r"C:/Users/XXX/.../catfiles_processed")
 
-PROCESSING = "fx"   # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge"
+PROCESSING = "fx"   # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge" | "xl_merge"
 
 # entity -> perils to process, or "ALL" for every peril of the entity, e.g. {"MEX": ["GL"], "XL": "ALL"}
 # for "aggregation": entity -> {target peril: [sub-perils]}, e.g. {"MEX": {"CF": ["GL", "IND"]}}
@@ -62,6 +62,10 @@ PARAMS = {
     },
     "france_cyber_merge": {   # e.g. TARGETS = {"FRA": ["CB"]}, on raw files (before reformat)
         "shares": {"SA": 1.0, "SA_MUT": 0.89, "MUTUELLE": 1.0},   # LOB = sum(LOB_<suffix> x share)
+    },
+    "xl_merge": {   # e.g. TARGETS = {"XL": ["NU", "LB", "CB"]}, on reformatted files
+        "subentities": ["XLI", "XLR"],              # catfiles recognised by this token in their name
+        "parts": {"CB": ["013100", "033100"]},       # CB: first party and third party merged separately
     },
 }
 

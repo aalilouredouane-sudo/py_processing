@@ -8,6 +8,7 @@ from .base import BaseProcessing
 from .france_cyber_merge import FranceCyberMerge
 from .loss_adjustment import FxConversion, Rescale
 from .reformat import Reformat
+from .xl_merge import XlMerge
 
 PROCESSINGS: dict[str, type[BaseProcessing]] = {
     "reformat": Reformat,
@@ -15,6 +16,7 @@ PROCESSINGS: dict[str, type[BaseProcessing]] = {
     "rescale": Rescale,
     "aggregation": SubperilAggregation,
     "france_cyber_merge": FranceCyberMerge,
+    "xl_merge": XlMerge,
 }
 
 
