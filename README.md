@@ -18,6 +18,7 @@ python main.py
 | `"rescale"` | loss adjustment | `UK_Exposure_Rescale.R` | Multiplies losses by a rescale rate (per entity or entity/peril); file names are kept |
 | `"aggregation"` | aggregation | `subperil_aggregator.R` | Groups sub-perils (e.g. GL + IND) into a target peril (e.g. CF), shifting the EVENTIDs |
 | `"france_cyber_merge"` | format | — (new) | Merges the legal-entity columns of each LoB (e.g. FRA / CB: `LOB = LOB_SA + 89% LOB_SA_MUT + LOB_MUTUELLE`) |
+| `"xl_merge"` | format | — (new) | Merges the XLI and XLR catfiles of a Group MM peril (NU, LB, CB) into one XL catfile, event by event (no EVENTID shift) |
 
 A run applies a single processing.
 
@@ -26,7 +27,7 @@ A run applies a single processing.
 ```python
 INPUT_FOLDER  = Path(...)   # root of the catfiles (same layout as py_aggregation_cat)
 OUTPUT_FOLDER = Path(...)   # output root, separate from INPUT_FOLDER
-PROCESSING = "fx"           # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge"
+PROCESSING = "fx"           # "reformat" | "fx" | "rescale" | "aggregation" | "france_cyber_merge" | "xl_merge"
 
 TARGETS = {"MEX": ["GL", "IND"], "XL": "ALL"}  # entity -> perils, or "ALL" for every peril of the entity
 # for "aggregation": entity -> {target peril: [sub-perils]}
@@ -41,6 +42,7 @@ PARAMS = {
     "aggregation": {"currency": {"MEX": "MXN", "FRA": "EUR"},
                     "eventid_offset": 100000000, "shift_catfiles": True},
     "france_cyber_merge": {"shares": {"SA": 1.0, "SA_MUT": 0.89, "MUTUELLE": 1.0}},
+    "xl_merge": {"subentities": ["XLI", "XLR"], "parts": {"CB": ["013100", "033100"]}},
 }
 ```
 
@@ -135,12 +137,27 @@ Where the catfiles come from:
 - `shift_catfiles`: `True` to also shift the catfile EVENTIDs (the R script only shifted the pool file).
 
 ### france_cyber_merge
-- Use case: FRA / CB (normally 2 catfiles per folder, first party `*CB_01_013100_*` and third party `*CB_01_013300_*`; any other number of catfiles prints a warning). Applied to the raw files, **before** reformat.
+- Use case: FRA / CB (normally 2 catfiles per folder, first party `*CB_01_013100_*` and third party `*CB_01_033100_*`; any other number of catfiles prints a warning). Applied to the raw files, **before** reformat.
 - Input format: `Year`, `Event ID`, then one loss column per LoB and legal entity, named `<LOB>_<suffix>` with a suffix from `shares` (`SA`, `SA_MUT`, `MUTUELLE`).
 - For each LoB: `<LOB> = <LOB>_SA x 100% + <LOB>_SA_MUT x 89% + <LOB>_MUTUELLE x 100%` (rates in `shares`). The longest suffix is tested first (`_SA_MUT` before `_SA`).
 - A missing suffix for a LoB counts as 0. A loss column without a known suffix stops the script.
 - Output: key columns unchanged (`Year`, `Event ID`) + one column per LoB, same file names. Pool files are copied unchanged.
 - Check: total output loss = total weighted input loss. All files are read and computed before anything is written.
+
+### xl_merge
+- Use case: XL Group MM perils (NU, LB, CB), whose catfiles come per sub-entity (XLI and XLR). `TARGETS = {"XL": ["NU", "LB", "CB"]}`. Applied **after** reformat: on raw files, non-additive (NU `SD`) or descriptive (LB) columns would be summed or rejected.
+- Input: the catfiles are directly in `XL/<peril>/` (no sub-folder), one per sub-entity, recognised by the `XLI` / `XLR` token in the file name (`subentities`). Pool files are not expected and stop the script.
+- CB: each sub-entity has one catfile per part, recognised by its code in the file name (`parts`: `013100` first party, `033100` third party). XLI and XLR are merged part by part.
+- EVENTIDs are consistent between XLI and XLR, so the files are merged on the event, not concatenated:
+  - full outer join on (`YEAR`, `EVENTID`): an event missing from a sub-entity counts as 0 there;
+  - a LoB present in both sub-entities is summed; a LoB present in one only is kept;
+  - no EVENTID shift; the output is sorted by `YEAR` then `EVENTID`.
+- Output: `<OUTPUT_FOLDER>/XL/<peril>/`, named after the XLI file with `XLI` replaced by `XL`. A warning is printed if the XLR file name differs by more than its sub-entity.
+- Checks:
+  - file pairing (one catfile per sub-entity and per part) for every peril, before anything is written;
+  - numeric loss columns; total output loss = total XLI + total XLR;
+  - warning if an EVENTID present in both sub-entities does not occur in the same years in each.
+- Printed for each file: number of events per sub-entity, common events, merged events, totals and LoBs.
 
 ## Code structure
 
@@ -158,7 +175,8 @@ py_processing/
     ├── reformat.py          # Reformat(BaseProcessing)
     ├── loss_adjustment.py   # LossAdjustment(BaseProcessing) -> FxConversion, Rescale
     ├── aggregation.py       # SubperilAggregation(BaseProcessing)
-    └── france_cyber_merge.py # FranceCyberMerge(BaseProcessing)
+    ├── france_cyber_merge.py # FranceCyberMerge(BaseProcessing)
+    └── xl_merge.py           # XlMerge(BaseProcessing)
 ```
 
 **`BaseProcessing.run()`**:
@@ -176,6 +194,7 @@ Each processing only overrides what is specific to it:
 | `Rescale` | `prepare()` (rate per entity/peril), `factor()` |
 | `SubperilAggregation` | `iter_targets()`, `make_job()` (groups, pools, currency), `load()`, `process()` |
 | `FranceCyberMerge` | `prepare()` (rates), `load()` (computation + check), `process()` |
+| `XlMerge` | `make_job()` (pairs the XLI / XLR files, per part for CB), `load()` (merge + checks), `process()` |
 
 To add a processing: create a class inheriting from `BaseProcessing`, add it to `PROCESSINGS` in `pipeline.py` and to `PARAMS` in `main.py`.
 
