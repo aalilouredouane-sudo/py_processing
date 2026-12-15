@@ -13,7 +13,7 @@ python main.py
 
 | `PROCESSING` | Family | Original R script | What it does |
 |---|---|---|---|
-| `"reformat"` | format | `Reformat_Nuclear/Liability/Cyber_files.R` | Converts Group MM catfiles (NU, LB, CB) to the Local MM format: `YEAR, EVENTID`, one column per LoB (`AggregatedSTECLoBs` if there is only one) |
+| `"reformat"` | format | `Reformat_Nuclear/Liability/Cyber_files.R` | Converts Group MM catfiles (NU, LB, CB) to the Local MM format: `YEAR, EVENTID`, one column per LoB (a single `Mean` column is renamed `AggregatedSTECLoBs`) |
 | `"fx"` | loss adjustment | `from_USD_to_MXN.R` | Multiplies losses by an exchange rate (MCET or fixed, per entity or entity/peril) and replaces the currency in the file names |
 | `"rescale"` | loss adjustment | `UK_Exposure_Rescale.R` | Multiplies losses by a rescale rate (per entity or entity/peril); file names are kept |
 | `"aggregation"` | aggregation | `subperil_aggregator.R` | Groups sub-perils (e.g. GL + IND) into a target peril (e.g. CF), shifting the EVENTIDs |
@@ -138,7 +138,7 @@ Where the catfiles come from:
   | CB | `Year` → `YEAR`, `Event ID` → `EVENTID` | none | the rest: one column per LoB |
 
 - All loss columns must be numeric. Otherwise the script stops and lists the offending columns: if they are descriptive columns, add them to the peril's `drop` in `RULES`.
-- If a single loss column remains, it is renamed `AggregatedSTECLoBs`.
+- If the only loss column left is `Mean` (NU), it is renamed `AggregatedSTECLoBs`. Any other single loss column (a real LoB name) keeps its name. The names are set in `config.py` (`SINGLE_LOB_SOURCE`, `SINGLE_LOB_NAME`).
 - Pool files are copied unchanged.
 
 ### fx and rescale
@@ -200,7 +200,7 @@ py_processing/
 ├── requirements.txt
 └── processing/
     ├── __init__.py          # classes exposed by the package
-    ├── config.py            # constants: reformat RULES, SINGLE_LOB_NAME, POOL_TAG, MCET sheet, merged pool name
+    ├── config.py            # constants: reformat RULES, SINGLE_LOB_SOURCE / SINGLE_LOB_NAME, POOL_TAG, MCET sheet, merged pool name
     ├── reader.py            # csv read / write: read_catfile, write_catfile, find_col, list_csv, is_pool
     ├── folders.py           # folder layout: find_entity_folder, check_output_folder, new_output_dir
     ├── pipeline.py          # ProcessingPipeline: picks the class from PROCESSING and runs it
@@ -236,5 +236,5 @@ To add a processing: create a class inheriting from `BaseProcessing`, add it to 
 - Input files are never modified: everything is written to a separate `OUTPUT_FOLDER`.
 - A single input folder for every processing, with the py_aggregation_cat layout.
 - fx: rate per entity or entity/peril, from the MCET or fixed; the currency is replaced in the file name only, not in the whole path.
-- reformat: the single loss column is named `AggregatedSTECLoBs` (instead of `AggregatedLobs` for NU).
+- reformat: the NU `Mean` column is named `AggregatedSTECLoBs` (instead of `AggregatedLobs`); a single loss column with another name is no longer renamed.
 - aggregation: any list of sub-perils, several groups per entity, sub-perils with or without pool file, currency per entity; catfile EVENTIDs are also shifted (can be disabled).

@@ -7,7 +7,9 @@ POOL_TAG = "pool_property"
 FLOAT_FORMAT = "%.15g"
 
 # ---------------------------------------------------------------- reformat
-# Name of the loss column when a catfile has a single LoB
+# A catfile whose only loss column is named SINGLE_LOB_SOURCE (NU: Mean) has it renamed SINGLE_LOB_NAME.
+# Any other single loss column (a real LoB name) is kept as is.
+SINGLE_LOB_SOURCE = "Mean"
 SINGLE_LOB_NAME = "AggregatedSTECLoBs"
 
 # Columns to rename and to drop for each Group MM peril (as in the R scripts).

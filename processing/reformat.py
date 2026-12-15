@@ -1,8 +1,8 @@
 """Reformat: puts Group MM catfiles (NU, LB, CB) into the Local MM format.
 
 Conversion of Reformat_Nuclear_files.R / Reformat_Liability_files.R / Reformat_Cyber_files.R.
-Output columns: YEAR, EVENTID, then one column per LoB. If only one loss column is left,
-it is renamed AggregatedSTECLoBs. The rule applied depends on the peril folder name (see RULES in config.py).
+Output columns: YEAR, EVENTID, then one column per LoB. If the only loss column left is Mean
+(NU), it is renamed AggregatedSTECLoBs; any other single loss column keeps its name. The rule applied depends on the peril folder name (see RULES in config.py).
 Pool files are copied unchanged.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any
 import pandas as pd
 
 from .base import BaseProcessing, Job
-from .config import RULES, SINGLE_LOB_NAME
+from .config import RULES, SINGLE_LOB_NAME, SINGLE_LOB_SOURCE
 from .reader import is_pool, list_csv, read_catfile, write_catfile
 
 
@@ -53,6 +53,6 @@ class Reformat(BaseProcessing):
         if not_numeric:
             raise ValueError(f"{file}: non-numeric column(s) {not_numeric} cannot be losses. "
                              f"If they are descriptive columns, add them to RULES['{peril}']['drop'] in config.py.")
-        if len(loss_cols) == 1:
-            catfile = catfile.rename(columns={loss_cols[0]: SINGLE_LOB_NAME})
+        if loss_cols == [SINGLE_LOB_SOURCE]:
+            catfile = catfile.rename(columns={SINGLE_LOB_SOURCE: SINGLE_LOB_NAME})
         return catfile
