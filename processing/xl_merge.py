@@ -15,12 +15,13 @@ EVENTID is the same event in XLI and XLR), so this is a merge on the event, not 
       MM_XLI_NAU_XXX_CB_CB_01_013100_USD + MM_XLR_WLD_XXX_CB_CB_01_013100_USD
       -> MM_XL_XXX_CB_CB_01_013100_USD
 
-Meant to run on reformatted files (YEAR, EVENTID, one column per LoB): on raw Group MM files
-non-additive columns (NU: SD) or descriptive columns (LB) would be summed or rejected.
+Runs on raw or reformatted files: the columns reformat drops (RULES in config.py) are ignored,
+so non-additive (NU: SD) or descriptive (LB) columns are never summed.
 
 Checks (file pairing in check(), before anything is written; contents in load()):
 - exactly one catfile per sub-entity (and per part for CB), no pool file, no sub-folder;
-- every loss column numeric; total output loss = sum of the input totals;
+- the columns reformat drops for this peril (RULES, e.g. NU: SD, LB: Model_ID, origine...) are
+  ignored; every other loss column must be numeric; total output loss = sum of the input totals;
 - warning if an EVENTID shared by the sub-entities does not have the same years in each.
 """
 from __future__ import annotations
@@ -34,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 from .base import BaseProcessing, Job
+from .config import RULES
 from .reader import is_pool, read_catfile, write_catfile
 
 YEAR_KEYS = ("year", "trial", "yearid")   # compared without case, spaces and underscores
@@ -142,12 +144,16 @@ class XlMerge(BaseProcessing):
                            f"(columns: {list(df.columns)})")
         return years[0], events[0]
 
-    def merge(self, group: MergeGroup) -> tuple[pd.DataFrame, dict]:
+    def merge(self, group: MergeGroup, peril: str) -> tuple[pd.DataFrame, dict]:
         subs = self.params["subentities"]
         frames, totals, year_sets = [], [], {}
         keys = None
         for sub, path in zip(subs, group.files):
             df = read_catfile(path)
+            ignored = [c for c in RULES.get(peril, {}).get("drop", []) if c in df.columns]
+            if ignored:   # columns reformat drops (e.g. NU: SD, not additive): not merged
+                print(f"  {path.name}: column(s) {ignored} ignored")
+                df = df.drop(columns=ignored)
             year, event = self._keys(df, path)
             keys = keys or (year, event)   # key names of the 1st sub-entity are kept
             df = df.rename(columns={year: keys[0], event: keys[1]})
@@ -186,7 +192,7 @@ class XlMerge(BaseProcessing):
 
     def load(self, job: Job) -> Any:
         """Reads and merges every group of the peril before its output folder is created."""
-        return [(group, *self.merge(group)) for group in job.source]
+        return [(group, *self.merge(group, job.peril)) for group in job.source]
 
     def process(self, job: Job, data: Any, out_dir: Path) -> None:
         for group, merged, stats in data:

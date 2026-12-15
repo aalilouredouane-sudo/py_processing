@@ -22,6 +22,39 @@ python main.py
 
 A run applies a single processing.
 
+## Processing order
+
+To chain processings, use the `OUTPUT_FOLDER` of one run as the `INPUT_FOLDER` of the next one. An output folder only contains the entities x perils that were processed: the folder finally given to py_aggregation_cat must gather the processed perils and the perils that needed no processing.
+
+| # | `PROCESSING` | For | Note |
+|---|---|---|---|
+| 1 | `france_cyber_merge` | FRA / CB | **On raw files, before reformat** (needs the raw column names) |
+| 2 | `reformat` | Group MM perils: NU, LB, CB | |
+| 3 | `xl_merge` | XL / NU, LB, CB | Before or after reformat (it ignores the columns reformat drops); after is recommended |
+| 4 | `aggregation` | Sub-perils to group (e.g. MEX: CF <- GL + IND) | The sub-perils of a group must share a currency: run `fx` first otherwise |
+| 5 | `fx` | Entities / perils in the wrong currency | Multiplies the losses: its place in the chain does not change the result |
+| 6 | `rescale` | e.g. UK / TE | Same |
+| → | py_aggregation_cat | All entities | `units` must match the unit of the files |
+
+Example for XL:
+
+```python
+# run 1: 01_raw -> 02_reformat
+PROCESSING = "reformat";  TARGETS = {"XL": ["NU", "LB", "CB"]}
+# run 2: 02_reformat -> 03_xl_merge
+PROCESSING = "xl_merge";  TARGETS = {"XL": ["NU", "LB", "CB"]}
+# run 3, if needed: 03_xl_merge -> 04_fx
+PROCESSING = "fx";  TARGETS = {"XL": ["NU", "LB", "CB"]}
+PARAMS["fx"]["conversions"] = {"XL": {"from": "USD", "to": "EUR"}}
+```
+
+Then copy `04_fx/XL/{NU, LB, CB}` into the py_aggregation_cat input folder, next to the other XL perils (TE, CF...) and the other entities.
+
+At each run:
+- the script stops **before writing** if an entity, a peril, a file or a parameter is missing;
+- an `<entity>/<peril>` folder already in the output is replaced;
+- for `xl_merge`, check the printed `events ... common ... merged` and `total` lines: the number of common events must be plausible and the total must equal XLI + XLR.
+
 ## Parameters (main.py)
 
 ```python
@@ -145,7 +178,7 @@ Where the catfiles come from:
 - Check: total output loss = total weighted input loss. All files are read and computed before anything is written.
 
 ### xl_merge
-- Use case: XL Group MM perils (NU, LB, CB), whose catfiles come per sub-entity (XLI and XLR). `TARGETS = {"XL": ["NU", "LB", "CB"]}`. Applied **after** reformat: on raw files, non-additive (NU `SD`) or descriptive (LB) columns would be summed or rejected.
+- Use case: XL Group MM perils (NU, LB, CB), whose catfiles come per sub-entity (XLI and XLR). `TARGETS = {"XL": ["NU", "LB", "CB"]}`. Works on raw or reformatted files: the columns reformat drops (NU `SD`, LB descriptive columns) are ignored, so they are never summed.
 - Input: the catfiles are directly in `XL/<peril>/` (no sub-folder), one per sub-entity, recognised by the `XLI` / `XLR` token in the file name (`subentities`). Pool files are not expected and stop the script.
 - CB: each sub-entity has one catfile per part, recognised by its code in the file name (`parts`: `013100` first party, `033100` third party). XLI and XLR are merged part by part.
 - EVENTIDs are consistent between XLI and XLR, so the files are merged on the event, not concatenated:
@@ -155,7 +188,7 @@ Where the catfiles come from:
 - Output: `<OUTPUT_FOLDER>/XL/<peril>/`. The file is named after the inputs, with the part of the name that differs between XLI and XLR (sub-entity, region) replaced by `XL`: `MM_XLI_NAU_XXX_CB_CB_01_013100_USD` + `MM_XLR_WLD_XXX_CB_CB_01_013100_USD` -> `MM_XL_XXX_CB_CB_01_013100_USD`. If the names differ in several places, `XLI` is replaced by `XL` in the XLI name and a warning is printed.
 - Checks:
   - file pairing (one catfile per sub-entity and per part) for every peril, before anything is written;
-  - numeric loss columns; total output loss = total XLI + total XLR;
+  - the columns reformat drops for the peril (`RULES`: NU `SD`, LB `Model_ID`, `origine`...) are ignored; every other loss column must be numeric; total output loss = total XLI + total XLR;
   - warning if an EVENTID present in both sub-entities does not occur in the same years in each.
 - Printed for each file: number of events per sub-entity, common events, merged events, totals and LoBs.
 
